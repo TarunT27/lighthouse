@@ -16,6 +16,8 @@ You can choose how `screenEmulation` is applied. It can accept an object of `{wi
 
 You can choose how to handle userAgent emulation. The `emulatedUserAgent` property accepts either a `string` to apply the provided userAgent or a `boolean` -- `true` if the default UA spoofing should be applied (default) or `false` if no UA spoofing should be applied. Typically `false` is used if UA spoofing is applied outside of Lighthouse or on a mobile device. You can also redundantly apply userAgent emulation with no risk.
 
+Lighthouse also emulates the [user agent client hints](https://wicg.github.io/ua-client-hints/) (the `Sec-CH-UA-*` request headers and `navigator.userAgentData`) that go with the emulated userAgent. For a Chrome userAgent, the platform, platform version, architecture, device model and `mobile` hints are read from the userAgent string. If the platform isn't recognized, the hints of the default device for the `formFactor` are used. A userAgent without a `Chrome/` version, such as Safari's or Firefox's, is applied without client hints: no `Sec-CH-UA-*` headers are sent, and `navigator.userAgentData` has no brands or platform. To send other client hints, set `emulatedUserAgent` to `false` and apply the userAgent override outside of Lighthouse (e.g. with Puppeteer's `page.setUserAgent`).
+
 If you're using Lighthouse on a mobile device, you want to set `--screenEmulation.disabled` and `--throttling.cpuSlowdownMultiplier=1`. (`--formFactor=mobile` is the default already).
 
 ### Changes made in v7

@@ -17,12 +17,74 @@ const NO_CPU_THROTTLE_METRICS = {
   rate: 1,
 };
 
+const CHROME_VERSION_REGEX = /(Chrome\/)[\d.]+/;
+
+// The desktop platforms Chrome runs on, as they appear in its useragent and in its client hints.
+const DESKTOP_PLATFORMS = [
+  {platform: 'Windows', pattern: /Windows NT ([\d.]+)/},
+  {platform: 'macOS', pattern: /Mac OS X ([\d_.]+)/},
+  {platform: 'Chrome OS', pattern: /CrOS \S+ ([\d.]+)/},
+  {platform: 'Linux', pattern: /Linux/},
+];
+
 /**
+ * Reads the device out of a Chrome useragent, so that the client hints can describe the same one.
+ * @param {string} userAgent
+ * @return {LH.Crdp.Emulation.UserAgentMetadata|undefined}
+ */
+function parseUseragentPlatform(userAgent) {
+  // The platform is the first comment of the useragent. Device models can have parentheses too,
+  // e.g. `(Linux; Android 11; moto g power (2022)) AppleWebKit/537.36`.
+  const [, platformInfo, productInfo] = userAgent.match(/\((.+?)\) AppleWebKit\/(.*)/) || [];
+  if (!platformInfo) return undefined;
+
+  // Chrome on a phone has a `Mobile` token before `Safari/537.36`. Other Chromium browsers can put
+  // a token of their own in front of it, e.g. `Chrome/78.0.3904.108 UCBrowser/13.4.0.1306 Mobile`.
+  const mobile = / Mobile(?: |$)/.test(productInfo);
+
+  // e.g. `Linux; Android 4.3; Nexus 7 Build/JSS15Q`, or with the locale that some browsers still
+  // add: `Linux; U; Android 8.1.0; en-US; Nexus 6P Build/OPM7.181205.001`.
+  const androidMatch =
+    platformInfo.match(/Android ([\d.]+)(?:; [a-z]{2}[-_][a-zA-Z]{2}(?=;))?(?:; ([^;]+))?/);
+  if (androidMatch) {
+    const [, version, model = ''] = androidMatch;
+    return {
+      platform: 'Android',
+      // Keep a minor version, so the `Android 11` of the default mobile useragent is still `11.0`.
+      platformVersion: version.includes('.') ? version : `${version}.0`,
+      architecture: '',
+      model: model.replace(/ Build\/.*/, ''),
+      mobile,
+    };
+  }
+
+  for (const {platform, pattern} of DESKTOP_PLATFORMS) {
+    const match = platformInfo.match(pattern);
+    if (!match) continue;
+
+    return {
+      platform,
+      platformVersion: (match[1] || '').replace(/_/g, '.'),
+      architecture: /aarch64|arm/i.test(platformInfo) ? 'arm' : 'x86',
+      model: '',
+      mobile,
+    };
+  }
+
+  return undefined;
+}
+
+/**
+ * @param {string} userAgent
  * @param {string} fullVersion
  * @param {LH.Config.Settings['formFactor']} formFactor
  * @return {LH.Crdp.Emulation.SetUserAgentOverrideRequest['userAgentMetadata']}
  */
-function parseUseragentIntoMetadata(fullVersion, formFactor) {
+function parseUseragentIntoMetadata(userAgent, fullVersion, formFactor) {
+  // Only Chromium-based browsers send client hints. A custom useragent for any other browser
+  // (e.g. Safari or Firefox) should not be accompanied by Chrome's.
+  if (!CHROME_VERSION_REGEX.test(userAgent)) return undefined;
+
   const [version] = fullVersion.split('.', 1);
   const brands = [
     {brand: 'Chromium', version},
@@ -34,23 +96,25 @@ function parseUseragentIntoMetadata(fullVersion, formFactor) {
     platformVersion: '11.0',
     architecture: '',
     model: 'moto g power (2022)',
+    mobile: true,
   };
   const macDesktopDetails = {
     platform: 'macOS',
     platformVersion: '10.15.7',
     architecture: 'x86',
     model: '',
+    mobile: false,
   };
-  const mobile = formFactor === 'mobile';
 
   return {
     brands,
     fullVersion,
-    // Since config users can supply a custom useragent, they likely are emulating something
-    // other than Moto G Power and MacOS Desktop.
+    // Config users can supply a custom useragent, so the client hints have to describe whatever
+    // device is in it. If that can't be determined, assume the default device of the form factor.
     // TODO: Determine how to thoughtfully expose this metadata/client-hints configurability.
-    ...(mobile ? motoGPowerDetails : macDesktopDetails),
-    mobile,
+    // See https://github.com/GoogleChrome/lighthouse/issues/15042
+    ...(parseUseragentPlatform(userAgent) ||
+      (formFactor === 'mobile' ? motoGPowerDetails : macDesktopDetails)),
   };
 }
 
@@ -62,7 +126,7 @@ function parseUseragentIntoMetadata(fullVersion, formFactor) {
  */
 async function matchHostUAVersion(session, userAgent) {
   const {milestone} = await getBrowserVersion(session);
-  const tweakedUA = userAgent.replace(/(Chrome\/)[\d.]+/, `$1${milestone}.0.0.0`);
+  const tweakedUA = userAgent.replace(CHROME_VERSION_REGEX, `$1${milestone}.0.0.0`);
   const fullVersion = `${milestone}.0.0.0`;
   return {tweakedUA, fullVersion};
 }
@@ -78,7 +142,7 @@ async function emulate(session, settings) {
     const {tweakedUA, fullVersion} = await matchHostUAVersion(session, userAgent);
     await session.sendCommand('Network.setUserAgentOverride', {
       userAgent: tweakedUA,
-      userAgentMetadata: parseUseragentIntoMetadata(fullVersion, settings.formFactor),
+      userAgentMetadata: parseUseragentIntoMetadata(tweakedUA, fullVersion, settings.formFactor),
     });
   }
   // See devtools-entry for one usecase for disabling screenEmulation
