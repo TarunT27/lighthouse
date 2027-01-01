@@ -255,6 +255,23 @@ describe('Sentry', () => {
       expect(event2.fingerprint).toBeUndefined();
     });
 
+    it('should include the friendly message of LighthouseErrors', async () => {
+      await Sentry.init(configPayload);
+      const error = new LighthouseError(LighthouseError.errors.FAILED_DOCUMENT_REQUEST, {
+        errorDetails: 'net::ERR_CONNECTION_REFUSED',
+      });
+      await Sentry.captureException(error);
+      await Sentry.captureException(new Error('not a LighthouseError'));
+
+      const [event, event2] = getEvents();
+      expect(event.exception.values[0].value).toEqual('FAILED_DOCUMENT_REQUEST');
+      expect(event.extra.friendlyMessage).toEqual(
+        'Lighthouse was unable to reliably load the page you requested. Make sure you are ' +
+        'testing the correct URL and that the server is properly responding to all requests. ' +
+        '(Details: net::ERR_CONNECTION_REFUSED)');
+      expect(event2.extra.friendlyMessage).toBeUndefined();
+    });
+
     it('should keep only the latest 100 breadcrumbs', async () => {
       await Sentry.init(configPayload);
       for (let i = 0; i < 105; i++) Sentry.captureBreadcrumb({message: `crumb ${i}`});

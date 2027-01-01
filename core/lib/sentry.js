@@ -6,6 +6,8 @@
 
 import log from './lighthouse-logger.js';
 import {initializeConfig} from '../config/config.js';
+import {isStringOrIcuMessage} from './i18n/i18n.js';
+import {getFormatted} from '../../shared/localization/format.js';
 
 /** @typedef {import('./sentry-reporter.js').Breadcrumb} Breadcrumb */
 /** @typedef {import('./sentry-reporter.js').EnvironmentData} EnvironmentData */
@@ -131,6 +133,13 @@ async function init(opts) {
 
       // @ts-expect-error Non-standard property
       const extra = {...opts.extra, ...err.extra};
+
+      // The message of a LighthouseError is just its code, the details are in `friendlyMessage`.
+      // @ts-expect-error - property added to LighthouseErrors.
+      const friendlyMessage = err.friendlyMessage;
+      if (isStringOrIcuMessage(friendlyMessage)) {
+        extra.friendlyMessage = getFormatted(friendlyMessage, 'en-US');
+      }
 
       await Sentry.captureException(err, {
         // @ts-expect-error - allow any string.
