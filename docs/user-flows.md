@@ -138,6 +138,16 @@ writeFileSync('report.html', await flow.generateReport());
 <br>
 
 
+### How timespans and snapshots are scored
+
+Timespan and snapshot reports show each category as a fraction, such as 13/15, instead of a score from 0 to 100. The first number is how many audits passed (scored 90 or higher), and the second is how many audits were counted in that run.
+
+- Audits that are not applicable, informative, manual, or not displayed in the report aren't counted. This can depend on what happened during the run, so the second number can change between runs of the same script.
+- Audits that failed to run because of an error are counted, but not as passed.
+- Every counted audit contributes equally to the fraction. In a timespan, a metric such as Total Blocking Time counts as much as any other audit in the Performance category. The category `score` in the JSON result is still a weighted average, so it may not match the fraction.
+
+To compare two runs, look at the individual audits and metric values rather than only the fraction.
+
 ## Standalone mode runners
 
 If you only need a single navigation, timespan, or snapshot report (the Node equivalent of choosing a mode in the DevTools Lighthouse panel), you can call the top-level helpers exported from `lighthouse` directly:
